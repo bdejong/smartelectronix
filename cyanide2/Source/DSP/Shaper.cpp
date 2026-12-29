@@ -78,7 +78,7 @@ void CShaper::removePoint(int index)
 {
 	if (index <= 0 || index >= n-1 || n <= 2) return;
 
-	for(long i=index;i<n;i++)
+	for(long i=index;i<n-1;i++)
 		p[i]=p[i+1];
 
 	n--;

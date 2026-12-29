@@ -116,17 +116,20 @@ RotaryKnobAttachment::RotaryKnobAttachment(
 RotaryKnobAttachment::~RotaryKnobAttachment()
 {
     apvts.removeParameterListener(paramId, this);
+    cancelPendingUpdate();
 }
 
 void RotaryKnobAttachment::parameterChanged(const juce::String& /*parameterID*/, float newValue)
 {
     if (!isUpdating)
     {
-        isUpdating = true;
-        juce::MessageManager::callAsync([this, newValue]()
-        {
-            knob.setValue(newValue);
-            isUpdating = false;
-        });
+        // May be called from the audio thread, so update the knob on the message thread
+        pendingValue = newValue;
+        triggerAsyncUpdate();
     }
+}
+
+void RotaryKnobAttachment::handleAsyncUpdate()
+{
+    knob.setValue(pendingValue);
 }

@@ -119,18 +119,20 @@ FilmStripKnobAttachment::FilmStripKnobAttachment(
 FilmStripKnobAttachment::~FilmStripKnobAttachment()
 {
     apvts.removeParameterListener(paramId, this);
+    cancelPendingUpdate();
 }
 
 void FilmStripKnobAttachment::parameterChanged(const juce::String& /*parameterID*/, float newValue)
 {
     if (!isUpdating)
     {
-        isUpdating = true;
-        // Update on message thread for thread safety
-        juce::MessageManager::callAsync([this, newValue]()
-        {
-            knob.setValue(newValue);
-            isUpdating = false;
-        });
+        // May be called from the audio thread, so update the knob on the message thread
+        pendingValue = newValue;
+        triggerAsyncUpdate();
     }
+}
+
+void FilmStripKnobAttachment::handleAsyncUpdate()
+{
+    knob.setValue(pendingValue);
 }
