@@ -37,7 +37,8 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FilmStripKnob)
 };
 
-class FilmStripKnobAttachment : private juce::AudioProcessorValueTreeState::Listener
+class FilmStripKnobAttachment : private juce::AudioProcessorValueTreeState::Listener,
+                                private juce::AsyncUpdater
 {
 public:
     FilmStripKnobAttachment(juce::AudioProcessorValueTreeState& apvts,
@@ -47,11 +48,13 @@ public:
 
 private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
+    void handleAsyncUpdate() override;
 
     juce::AudioProcessorValueTreeState& apvts;
     juce::String paramId;
     FilmStripKnob& knob;
     bool isUpdating = false;
+    std::atomic<float> pendingValue { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FilmStripKnobAttachment)
 };

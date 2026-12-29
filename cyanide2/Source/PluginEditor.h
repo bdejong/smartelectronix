@@ -60,5 +60,8 @@ private:
 
     int openedCount = 0;
 
+    // Copied into async callbacks, which can run after the editor is closed
+    juce::Component::SafePointer<Cyanide2Editor> safeThis { this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Cyanide2Editor)
 };

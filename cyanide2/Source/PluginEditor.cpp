@@ -227,14 +227,17 @@ void Cyanide2Editor::timerCallback()
 
 void Cyanide2Editor::parameterChanged(const juce::String& parameterID, float /*newValue*/)
 {
-    juce::MessageManager::callAsync([this, parameterID]()
+    juce::MessageManager::callAsync([editor = safeThis, parameterID]()
     {
-        updateDisplayText(parameterID);
+        if (editor == nullptr)
+            return;
+
+        editor->updateDisplayText(parameterID);
         // Refresh shaper UI when parameters change (e.g., preset load)
-        if (shaperView)
-            shaperView->repaint();
-        if (previewComponent)
-            previewComponent->markDirty();
+        if (editor->shaperView)
+            editor->shaperView->repaint();
+        if (editor->previewComponent)
+            editor->previewComponent->markDirty();
     });
 }
 
