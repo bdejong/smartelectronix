@@ -45,4 +45,9 @@ target_sources(Cyanide2 PRIVATE
 )
 
 smartelectronix_plugin_common(Cyanide2)
+
+# Tell hosts this can replace the original VST2 version in old projects
+target_compile_definitions(Cyanide2 PUBLIC
+    "JUCE_VST3_COMPATIBLE_CLASSES=juce::VST3Interface::vst2PluginId('Cya2', \"Cyanide 2\")")
+
 target_link_libraries(Cyanide2 PRIVATE Cyanide2_Assets)
