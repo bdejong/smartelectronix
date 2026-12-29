@@ -394,6 +394,34 @@ bool Cyanide2Processor::loadLegacyChunk(const void* data, int sizeInBytes)
     return true;
 }
 
+bool Cyanide2Processor::loadLegacyFile(const juce::MemoryBlock& file)
+{
+    // Big-endian header: 'CcnK', size, type, version, plugin ID, plugin version, count, ...
+    auto readInt = [&file](size_t offset)
+    {
+        return offset + 4 <= file.getSize()
+             ? juce::ByteOrder::bigEndianInt(file.begin() + offset) : 0u;
+    };
+
+    auto hasTag = [&file](size_t offset, const char* tag)
+    {
+        return offset + 4 <= file.getSize() && memcmp(file.begin() + offset, tag, 4) == 0;
+    };
+
+    const bool isBank = hasTag(8, "FBCh");
+    if (!hasTag(0, "CcnK") || !hasTag(16, "Cya2") || (!isBank && !hasTag(8, "FPCh")))
+        return false;
+
+    // The chunk follows a 28 byte name in presets, and 128 reserved bytes in banks
+    const size_t sizeOffset = isBank ? 156 : 56;
+    const size_t chunkSize = readInt(sizeOffset);
+    if (chunkSize != (size_t)(isBank ? legacyProgramSize * 16 : legacyProgramSize)
+        || file.getSize() < sizeOffset + 4 + chunkSize)
+        return false;
+
+    return loadLegacyChunk(file.begin() + sizeOffset + 4, (int)chunkSize);
+}
+
 void Cyanide2Processor::saveCurrentToProgram(int index)
 {
     if (index < 0 || index >= 16) return;

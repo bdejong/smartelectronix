@@ -47,6 +47,9 @@ public:
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
     std::map<uint32_t, juce::String> getCompatibleParameterIds(const juce::VST3Interface::Id&) const override;
 
+    // Loads a .fxp preset or .fxb bank saved by the original VST2 version
+    bool loadLegacyFile(const juce::MemoryBlock& file);
+
     CShaper& getShaper() { return shaper; }
 
     juce::AudioProcessorValueTreeState apvts;
