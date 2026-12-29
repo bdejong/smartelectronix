@@ -303,50 +303,123 @@ void Cyanide2Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
 //==============================================================================
 // Programs / Presets
 
+// The VST2 version stored each program as 24 bytes "kookie" + 1024 bytes save data
+// + 24 bytes name, little-endian. Presets.h uses the same layout.
+static constexpr int legacyKookieSize  = 24;
+static constexpr int legacySaveSize    = 1024;
+static constexpr int legacyNameSize    = 24;
+static constexpr int legacyProgramSize = legacyKookieSize + legacySaveSize + legacyNameSize;
+static constexpr char legacyKookie[]   = "Cyanide 2.0";
+
+static bool parseLegacyProgram(const unsigned char* data, Cyanide2Program& program)
+{
+    if (memcmp(data, legacyKookie, sizeof(legacyKookie)) != 0)
+        return false;
+
+    const unsigned char* saveData = data + legacyKookieSize;
+    int ptr = 0;
+
+    auto readFloat = [&]
+    {
+        const auto bits = juce::ByteOrder::littleEndianInt(saveData + ptr);
+        float val;
+        memcpy(&val, &bits, sizeof(float));
+        ptr += (int)sizeof(float);
+        return val;
+    };
+
+    // Read 8 float parameters (indices 1..8 in original = preGain..overSample)
+    Cyanide2Program parsed;
+    for (auto& param : parsed.params)
+    {
+        float val = readFloat();
+        if (!std::isfinite(val))
+            return false;
+        param = juce::jlimit(0.0f, 1.0f, val);
+    }
+
+    // Read point count (original used 32-bit long)
+    auto nPoints = (int32_t)juce::ByteOrder::littleEndianInt(saveData + ptr);
+    ptr += (int)sizeof(int32_t);
+    if (nPoints < 2 || nPoints > maxn)
+        return false;
+
+    // Read points
+    for (int32_t i = 0; i < nPoints; i++)
+    {
+        float x = readFloat();
+        float y = readFloat();
+        if (!std::isfinite(x) || !std::isfinite(y))
+            return false;
+        parsed.points.push_back({ x, y });
+    }
+
+    const char* namePtr = (const char*)(data + legacyKookieSize + legacySaveSize);
+    parsed.name = juce::String(namePtr, (size_t)legacyNameSize).trimEnd();
+
+    program = parsed;
+    return true;
+}
+
 void Cyanide2Processor::loadFactoryPresets()
 {
-    // Parse the binary preset data from Presets.h
-    // Each program = 1072 bytes: 24 bytes kookie + 1024 bytes save data + 24 bytes name
-    const unsigned char* data = preset;
-
     for (int prog = 0; prog < 16; prog++)
+        parseLegacyProgram(preset + prog * legacyProgramSize, programs[prog]);
+}
+
+bool Cyanide2Processor::loadLegacyChunk(const void* data, int sizeInBytes)
+{
+    const auto* bytes = (const unsigned char*)data;
+
+    if (sizeInBytes == legacyProgramSize)
     {
-        const unsigned char* p = data + prog * 1072;
-
-        // Skip kookie (24 bytes)
-        const unsigned char* saveData = p + 24;
-
-        // Read 8 float parameters (indices 1..8 in original = preGain..overSample)
-        int ptr = 0;
-        for (int i = 0; i < 8; i++)
-        {
-            float val;
-            memcpy(&val, saveData + ptr, sizeof(float));
-            programs[prog].params[i] = val;
-            ptr += sizeof(float);
-        }
-
-        // Read point count (original used 32-bit long)
-        int32_t nPoints;
-        memcpy(&nPoints, saveData + ptr, sizeof(int32_t));
-        ptr += sizeof(int32_t);
-
-        // Read points
-        programs[prog].points.resize((size_t)nPoints);
-        for (long i = 0; i < nPoints; i++)
-        {
-            float x, y;
-            memcpy(&x, saveData + ptr, sizeof(float));
-            ptr += sizeof(float);
-            memcpy(&y, saveData + ptr, sizeof(float));
-            ptr += sizeof(float);
-            programs[prog].points[(size_t)i] = { x, y };
-        }
-
-        // Read name (24 bytes at offset 1048)
-        const char* namePtr = (const char*)(p + 1048);
-        programs[prog].name = juce::String(namePtr, 24).trimEnd();
+        if (!parseLegacyProgram(bytes, programs[currentProgram]))
+            return false;
     }
+    else if (sizeInBytes == legacyProgramSize * 16)
+    {
+        // Like the original, skip programs that aren't valid and keep the rest
+        bool loadedAny = false;
+        for (int prog = 0; prog < 16; prog++)
+            loadedAny |= parseLegacyProgram(bytes + prog * legacyProgramSize, programs[prog]);
+        if (!loadedAny)
+            return false;
+    }
+    else
+    {
+        return false;
+    }
+
+    loadProgramToState(currentProgram);
+    return true;
+}
+
+bool Cyanide2Processor::loadLegacyFile(const juce::MemoryBlock& file)
+{
+    // Big-endian header: 'CcnK', size, type, version, plugin ID, plugin version, count, ...
+    auto readInt = [&file](size_t offset)
+    {
+        return offset + 4 <= file.getSize()
+             ? juce::ByteOrder::bigEndianInt(file.begin() + offset) : 0u;
+    };
+
+    auto hasTag = [&file](size_t offset, const char* tag)
+    {
+        return offset + 4 <= file.getSize() && memcmp(file.begin() + offset, tag, 4) == 0;
+    };
+
+    const bool isBank = hasTag(8, "FBCh");
+    if (!hasTag(0, "CcnK") || !hasTag(16, "Cya2") || (!isBank && !hasTag(8, "FPCh")))
+        return false;
+
+    // The chunk follows a 28 byte name in presets, and 128 reserved bytes in banks
+    const size_t sizeOffset = isBank ? 156 : 56;
+    const size_t chunkSize = readInt(sizeOffset);
+    if (chunkSize != (size_t)(isBank ? legacyProgramSize * 16 : legacyProgramSize)
+        || file.getSize() < sizeOffset + 4 + chunkSize)
+        return false;
+
+    return loadLegacyChunk(file.begin() + sizeOffset + 4, (int)chunkSize);
 }
 
 void Cyanide2Processor::saveCurrentToProgram(int index)
@@ -448,6 +521,9 @@ void Cyanide2Processor::getStateInformation(juce::MemoryBlock& destData)
 
 void Cyanide2Processor::setStateInformation(const void* data, int sizeInBytes)
 {
+    // State saved by the original VST2 version
+    if (loadLegacyChunk(data, sizeInBytes)) return;
+
     const char* d = (const char*)data;
     int pos = 0;
 
@@ -490,6 +566,20 @@ void Cyanide2Processor::setStateInformation(const void* data, int sizeInBytes)
         shaper.SetData(pts.data(), (long)nPoints);
         shaper.updatedata();
     }
+}
+
+std::map<uint32_t, juce::String> Cyanide2Processor::getCompatibleParameterIds(const juce::VST3Interface::Id&) const
+{
+    // VST2 parameter indices. Index 0 (kShaper) only marked the curve as changed.
+    return { { 0, {} },
+             { 1, PARAM_PREGAIN },
+             { 2, PARAM_PREFILTER },
+             { 3, PARAM_POSTGAIN },
+             { 4, PARAM_POSTFILTER },
+             { 5, PARAM_PRETYPE },
+             { 6, PARAM_POSTTYPE },
+             { 7, PARAM_DRYWET },
+             { 8, PARAM_OVERSAMPLE } };
 }
 
 //==============================================================================

@@ -212,11 +212,52 @@ void Cyanide2Editor::resized()
 
 void Cyanide2Editor::mouseDown(const juce::MouseEvent& event)
 {
+    if (event.mods.isPopupMenu())
+    {
+        showPresetMenu();
+        return;
+    }
+
     auto pos = event.getPosition();
     if (splashTriggerArea.contains(pos))
     {
         splashOverlay->show();
     }
+}
+
+void Cyanide2Editor::showPresetMenu()
+{
+    juce::PopupMenu menu;
+    menu.addItem("Load old preset or bank (.fxp, .fxb)...",
+                 [editor = juce::Component::SafePointer<Cyanide2Editor>(this)]
+                 {
+                     if (editor != nullptr)
+                         editor->chooseLegacyFile();
+                 });
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
+}
+
+void Cyanide2Editor::chooseLegacyFile()
+{
+    fileChooser = std::make_unique<juce::FileChooser>("Load old Cyanide 2 preset or bank",
+                                                      juce::File(), "*.fxp;*.fxb");
+    fileChooser->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this](const juce::FileChooser& chooser)
+        {
+            auto file = chooser.getResult();
+            if (file == juce::File())
+                return;
+
+            juce::MemoryBlock data;
+            const bool loaded = file.loadFileAsData(data) && processorRef.loadLegacyFile(data);
+
+            startTimer(2000);
+            infoLabel->setText(loaded ? "Loaded!" : "Not a Cyanide 2 file",
+                               juce::dontSendNotification);
+            shaperView->repaint();
+            previewComponent->markDirty();
+        });
 }
 
 void Cyanide2Editor::timerCallback()

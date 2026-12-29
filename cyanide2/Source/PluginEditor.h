@@ -57,6 +57,10 @@ private:
 
     void mouseDown(const juce::MouseEvent& event) override;
     void updateDisplayText(const juce::String& paramId);
+    void showPresetMenu();
+    void chooseLegacyFile();
+
+    std::unique_ptr<juce::FileChooser> fileChooser;
 
     int openedCount = 0;
 

@@ -14,7 +14,8 @@ struct Cyanide2Program
     std::vector<SplinePoint> points;
 };
 
-class Cyanide2Processor : public juce::AudioProcessor
+class Cyanide2Processor : public juce::AudioProcessor,
+                          private juce::VST3ClientExtensions
 {
 public:
     Cyanide2Processor();
@@ -42,6 +43,13 @@ public:
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
+    // Lets hosts that support it swap the original VST2 version for this one
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
+    std::map<uint32_t, juce::String> getCompatibleParameterIds(const juce::VST3Interface::Id&) const override;
+
+    // Loads a .fxp preset or .fxb bank saved by the original VST2 version
+    bool loadLegacyFile(const juce::MemoryBlock& file);
+
     CShaper& getShaper() { return shaper; }
 
     juce::AudioProcessorValueTreeState apvts;
@@ -63,6 +71,7 @@ private:
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     void loadFactoryPresets();
+    bool loadLegacyChunk(const void* data, int sizeInBytes);
     void saveCurrentToProgram(int index);
     void loadProgramToState(int index);
 
